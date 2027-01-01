@@ -106,7 +106,7 @@ func TestWriteCredentialsReturnsTokenBuilderError(t *testing.T) {
 func TestBuildEKSTokenReturnsSessionIdentifierError(t *testing.T) {
 	source := &mockAuthSource{sessionErr: errors.New("session-failed")}
 
-	_, err := buildEKSToken(nil, source, "role", "cluster", "us-east-1")
+	_, err := buildEKSToken(t.Context(), source, "role", "cluster", "us-east-1")
 	if err == nil || !strings.Contains(err.Error(), "couldn't retrieve session identifier") {
 		t.Fatalf("expected session identifier error, got %v", err)
 	}

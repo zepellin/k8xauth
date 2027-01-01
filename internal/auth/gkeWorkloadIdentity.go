@@ -3,7 +3,7 @@ package auth
 import (
 	"context"
 	"k8xauth/internal/logger"
-	"net/http"
+	"time"
 
 	"cloud.google.com/go/compute/metadata"
 	"golang.org/x/oauth2"
@@ -15,6 +15,35 @@ import (
 const (
 	GCP_TOKEN_AUDIENCE = "gcp"
 )
+
+// gcpMetadataTimeout bounds the metadata server lookups used to build the session identifier.
+var gcpMetadataTimeout = 5 * time.Second
+
+// gcpInstanceMetadata returns the project ID and hostname from the GCP metadata server, empty when unavailable.
+// They only label the session, so a slow or missing metadata server (e.g. when GOOGLE_APPLICATION_CREDENTIALS
+// is used outside of Google Cloud) must not fail or hold up the authentication.
+func gcpInstanceMetadata(ctx context.Context) (projectId, hostname string) {
+	ctx, cancel := context.WithTimeout(ctx, gcpMetadataTimeout)
+	defer cancel()
+
+	projectId, err := metadata.ProjectIDWithContext(ctx)
+	if err != nil {
+		logger.Log.Debug("Couldn't fetch ProjectId from GCP metadata server", "error", err)
+	}
+
+	hostname, err = metadata.HostnameWithContext(ctx)
+	if err != nil {
+		logger.Log.Debug("Couldn't fetch Hostname from GCP metadata server", "error", err)
+	}
+	return projectId, hostname
+}
+
+func gcpSessionIdentifier(projectId, hostname string) string {
+	if projectId == "" && hostname == "" {
+		return "k8xauth-gke"
+	}
+	return normalizeSessionIdentifier(projectId + "-" + hostname)
+}
 
 // gcpGKETokenSource returns an OAuth2 token source for authenticating with GCP GKE.
 // It fetches the GCP default credentials from the environment and uses them to obtain an identity token.
@@ -40,27 +69,15 @@ func gcpGKETokenSource(ctx context.Context, audience string) (oauth2.TokenSource
 func gkeWorkloadIdentityAuth(ctx context.Context, audience string) (*clientAuth, error) {
 	gcpTokenSource, err := gcpGKETokenSource(ctx, audience)
 	if gcpTokenSource != nil && err == nil {
-		c := metadata.NewClient(&http.Client{})
-		projectId, err := c.ProjectIDWithContext(ctx)
-		if err != nil {
-			logger.Log.Debug("Couldn't fetch ProjectId from GCP metadata server")
-		}
-
-		hostname, err := c.HostnameWithContext(ctx)
-		if err != nil {
-			logger.Log.Debug("Couldn't fetch Hostname from GCP metadata server")
-		}
-
 		identityToken, err := gcpTokenSource.Token()
 		if err != nil {
 			logger.Log.Debug("Couldn't fetch identity token from GCP metadata server", "error", err)
 			return nil, err
 		}
 
-		sessionIdentifier := projectId + "-" + hostname
 		clientAuth := clientAuth{
 			platform:               "gcp",
-			sessionIdentifier:      sessionIdentifier[:min(len(sessionIdentifier), 32)],
+			sessionIdentifier:      gcpSessionIdentifier(gcpInstanceMetadata(ctx)),
 			tokenSource:            &gcpTokenSource,
 			identityTokenRetriever: identityTokenRetriever{token: []byte(identityToken.AccessToken)},
 		}

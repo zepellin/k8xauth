@@ -4,15 +4,14 @@ on:
   release:
     types: [created]
 
-permissions:
-  contents: write
-  packages: write
-  id-token: write
+permissions: {}
 
 jobs:
   releases-matrix:
     name: Release Go Binary
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # upload release assets
     strategy:
       matrix:
         goos: [linux, darwin]
@@ -27,6 +26,8 @@ jobs:
             echo "SHORT_SHA=$(git rev-parse --short HEAD)"
           } >> "$GITHUB_ENV"
       - uses: wangyoucao577/go-release-action@v1
+        env:
+          CGO_ENABLED: "0" # static binary, as in the container image; otherwise linux/amd64 depends on glibc
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           goos: ${{ matrix.goos }}
@@ -43,6 +44,10 @@ jobs:
   release-image:
     name: Release Container Image
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # push the image and its signature
+      id-token: write # cosign keyless signing
     steps:
       - uses: actions/checkout@v7
 

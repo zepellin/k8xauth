@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
+	"slices"
 	"strings"
 
 	"k8xauth/internal/logger"
@@ -23,6 +25,11 @@ var jwtSignatureAlgorithms = []jose.SignatureAlgorithm{
 	jose.RS256, jose.RS384, jose.RS512,
 	jose.ES256, jose.ES384, jose.ES512,
 }
+
+// authTypes lists the supported values of Options.AuthType.
+var authTypes = []string{"gke", "eks", "aks", "kubernetes", "all"}
+
+var invalidSessionIdentifierChars = regexp.MustCompile(`[^A-Za-z0-9_+=,.@-]`)
 
 type identityTokenRetriever struct {
 	token []byte
@@ -48,19 +55,16 @@ type clientAuth struct {
 	hasDirectCredentials bool
 }
 
-// ClientAuth is an interface that defines the methods for client authentication.
-type ClientAuth interface {
-	GetPlatform() (string, error)
-	GetSessionIdentifier() (string, error)
-	New(authSource string) (*clientAuth, error)
-	Token() (*oauth2.Token, error)
-	IdentityTokenRetriever() (identityTokenRetriever, error)
-	PrettyPrintJWTToken() error
-}
-
 // New creates a new clientAuth object based on the provided authSourceType.
-// It returns the clientAuth object and an error, if any.
+// It returns the clientAuth object and an error, if any. When no source succeeds, the error
+// includes the reason each of the tried sources failed.
 func New(ctx context.Context, options *Options) (*clientAuth, error) {
+	if !slices.Contains(authTypes, options.AuthType) {
+		return nil, fmt.Errorf("unknown authentication source %q, must be one of: %s", options.AuthType, strings.Join(authTypes, ", "))
+	}
+
+	var errs []error
+
 	if options.AuthType == "gke" || options.AuthType == "all" {
 		logger.Log.Debug("Source Authentication - Trying GKE Workload Identity")
 		clientAuth, err := gkeWorkloadIdentityAuth(ctx, options.Audience)
@@ -68,6 +72,7 @@ func New(ctx context.Context, options *Options) (*clientAuth, error) {
 			logger.Log.Debug("Source Authentication - Successfully retrieved GKE Workload Identity token")
 			return clientAuth, nil
 		}
+		errs = append(errs, fmt.Errorf("GKE Workload Identity: %w", err))
 	}
 
 	if options.AuthType == "eks" || options.AuthType == "all" {
@@ -78,6 +83,7 @@ func New(ctx context.Context, options *Options) (*clientAuth, error) {
 			logger.Log.Debug("Source Authentication - Successfully authenticated via EKS Pod Identity")
 			return clientAuth, nil
 		}
+		errs = append(errs, fmt.Errorf("EKS Pod Identity: %w", err))
 
 		// Fall back to IRSA
 		logger.Log.Debug("Source Authentication - Trying EKS IRSA")
@@ -86,6 +92,7 @@ func New(ctx context.Context, options *Options) (*clientAuth, error) {
 			logger.Log.Debug("Source Authentication - Successfully retrieved EKS IRSA token")
 			return clientAuth, nil
 		}
+		errs = append(errs, fmt.Errorf("EKS IRSA: %w", err))
 	}
 
 	if options.AuthType == "aks" || options.AuthType == "all" {
@@ -95,6 +102,7 @@ func New(ctx context.Context, options *Options) (*clientAuth, error) {
 			logger.Log.Debug("Source Authentication - Successfully retrieved AKS Workload Identity token")
 			return clientAuth, nil
 		}
+		errs = append(errs, fmt.Errorf("AKS Workload Identity: %w", err))
 	}
 
 	// Kubernetes service account token is only used when explicitly selected, as the default token is present
@@ -110,12 +118,14 @@ func New(ctx context.Context, options *Options) (*clientAuth, error) {
 		return clientAuth, nil
 	}
 
-	return nil, errors.New("no valid authentication source found")
+	return nil, fmt.Errorf("no valid authentication source found: %w", errors.Join(errs...))
 }
 
-// normalizeSessionIdentifier truncates a session identifier to 32 characters and prefixes identifiers
-// shorter than the 2 characters AWS STS requires for a role session name (e.g. a one-character pod name).
+// normalizeSessionIdentifier makes a session identifier usable as an AWS STS role session name: characters STS
+// doesn't accept (anything but alphanumerics and _+=,.@-) are replaced with "-", identifiers shorter than the
+// required 2 characters (e.g. a one-character pod name) are prefixed, and the result is truncated to 32 characters.
 func normalizeSessionIdentifier(sessionIdentifier string) string {
+	sessionIdentifier = invalidSessionIdentifierChars.ReplaceAllString(sessionIdentifier, "-")
 	if len(sessionIdentifier) < 2 {
 		sessionIdentifier = "k8xauth-" + sessionIdentifier
 	}

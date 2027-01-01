@@ -89,6 +89,7 @@ func TestNormalizeSessionIdentifier(t *testing.T) {
 		"a":  "k8xauth-a",
 		"ab": "ab",
 		"argocd-application-controller-0123456789-abcde": "argocd-application-controller-01",
+		"example.com:my-project-host":                    "example.com-my-project-host",
 	} {
 		if got := normalizeSessionIdentifier(in); got != want {
 			t.Errorf("normalizeSessionIdentifier(%q) = %q, want %q", in, got, want)
@@ -108,5 +109,62 @@ func TestEKSPodIdentityAuthShortHostname(t *testing.T) {
 	}
 	if ca.sessionIdentifier != "k8xauth-a" {
 		t.Fatalf("sessionIdentifier = %q, want k8xauth-a", ca.sessionIdentifier)
+	}
+}
+
+func TestEKSIRSAAuthShortRoleName(t *testing.T) {
+	token := unsignedJWT(`{"sub":"x","exp":` + strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10) + `}`)
+	t.Setenv("AWS_REGION", "us-east-1")
+	t.Setenv("AWS_ROLE_ARN", "arn:aws:iam::123456789012:role/r")
+	t.Setenv("AWS_WEB_IDENTITY_TOKEN_FILE", writeTokenFile(t, token))
+
+	ca, err := eksIRSAAuth(t.Context())
+	if err != nil {
+		t.Fatalf("eksIRSAAuth() error = %v", err)
+	}
+	if ca.sessionIdentifier != "k8xauth-r" {
+		t.Fatalf("sessionIdentifier = %q, want k8xauth-r", ca.sessionIdentifier)
+	}
+}
+
+func TestJWTFileTokenSourceTrimsWhitespace(t *testing.T) {
+	token := unsignedJWT(`{"sub":"x","exp":` + strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10) + `}`)
+
+	ts, err := jwtFileTokenSource(writeTokenFile(t, token+"\n"))
+	if err != nil {
+		t.Fatalf("jwtFileTokenSource() error = %v", err)
+	}
+	tk, err := ts.Token()
+	if err != nil {
+		t.Fatalf("Token() error = %v", err)
+	}
+	if tk.AccessToken != token {
+		t.Fatalf("access token = %q, want it without the trailing newline", tk.AccessToken)
+	}
+}
+
+func TestNewRejectsUnknownAuthSource(t *testing.T) {
+	_, err := New(t.Context(), &Options{AuthType: "gkee"})
+	if err == nil || !strings.Contains(err.Error(), `unknown authentication source "gkee"`) {
+		t.Fatalf("expected unknown authentication source error, got %v", err)
+	}
+}
+
+func TestNewReturnsSourceErrors(t *testing.T) {
+	logger.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	missing := filepath.Join(t.TempDir(), "missing")
+	t.Setenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", "")
+	t.Setenv("AWS_REGION", "us-east-1")
+	t.Setenv("AWS_ROLE_ARN", "arn:aws:iam::123456789012:role/role")
+	t.Setenv("AWS_WEB_IDENTITY_TOKEN_FILE", missing)
+
+	_, err := New(t.Context(), &Options{AuthType: "eks"})
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	for _, want := range []string{"no valid authentication source found", "EKS Pod Identity: ", "EKS IRSA: ", missing} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not contain %q", err, want)
+		}
 	}
 }

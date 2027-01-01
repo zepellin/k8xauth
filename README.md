@@ -108,7 +108,7 @@ The `generic-oidc` command returns the source OIDC token as-is in an ExecCredent
 
 - GKE source defaults to audience `gcp`
 - AKS source defaults to scope `api://AzureADTokenExchange/.default`
-- EKS source uses the projected IRSA token as provided by Kubernetes
+- EKS source uses the projected Pod Identity or IRSA token as provided by Kubernetes
 - Kubernetes source uses the service account token file as provided by Kubernetes
 
 #### With kubectl
@@ -122,12 +122,13 @@ Kubectl can be configured to use exec credential plugin:
     exec:
       apiVersion: client.authentication.k8s.io/v1beta1
       args:
-        - "--rolearn",
-        - "arn:aws:iam::123456789012:role/argocdrole",
-        - "--cluster",
-        - "my-eks-cluster-name",
-        - "--stsregion",
-        - "us-east-2"
+        - eks
+        - --rolearn
+        - arn:aws:iam::123456789012:role/argocdrole
+        - --cluster
+        - my-eks-cluster-name
+        - --stsregion
+        - us-east-2
       command: k8xauth
       env: null
       installHint: "k8xauth missing. For installation follow https://github.com/zepellin/k8xauth#installation"

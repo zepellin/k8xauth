@@ -6,6 +6,9 @@ on:
     paths:
       - '.github/**'
 
+permissions:
+  contents: read
+
 jobs:
   actionlint:
     runs-on: ubuntu-latest
