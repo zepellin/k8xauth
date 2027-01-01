@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -21,7 +22,7 @@ func eksPodIdentityAuth(ctx context.Context) (*clientAuth, error) {
 	// Check for Pod Identity environment variable
 	credentialsURI := os.Getenv("AWS_CONTAINER_CREDENTIALS_FULL_URI")
 	if credentialsURI == "" {
-		return nil, errors.New("Pod Identity environment variables not set")
+		return nil, errors.New("environment variable AWS_CONTAINER_CREDENTIALS_FULL_URI not set")
 	}
 
 	logger.Log.Debug("Detected EKS Pod Identity credentials endpoint", "uri", credentialsURI)
@@ -68,6 +69,8 @@ func jwtFileTokenSource(tokenFilePath string) (oauth2.TokenSource, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to read token file: %w", err)
 	}
+	// A trailing newline parses fine, but would end up in the ExecCredential and make an invalid Authorization header.
+	token = bytes.TrimSpace(token)
 
 	t, err := jwt.ParseSigned(string(token), jwtSignatureAlgorithms) // parse without signature verification
 	if err != nil {
