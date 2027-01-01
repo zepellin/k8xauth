@@ -13,8 +13,6 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
-
-	statictokensource "github.com/trhyo/azidentity-static-source"
 	"golang.org/x/oauth2"
 )
 
@@ -32,34 +30,26 @@ func defaultTokenProviderFactory(ctx context.Context, o *auth.Options) (tokenPro
 }
 
 func defaultAzureTokenExchange(ctx context.Context, identityToken *oauth2.Token, clientID, tenantID, serverID string) (oauth2.Token, error) {
+	return exchangeAzureToken(ctx, identityToken, clientID, tenantID, serverID, azcore.ClientOptions{})
+}
+
+// exchangeAzureToken uses the source identity token as a federated credential (client assertion) of the Azure
+// application or managed identity to get an access token for the AKS server application.
+func exchangeAzureToken(ctx context.Context, identityToken *oauth2.Token, clientID, tenantID, serverID string, clientOptions azcore.ClientOptions) (oauth2.Token, error) {
 	logger.Log.Debug("Getting Azure client credentials")
-	defaultAzureCredentialOptions := azidentity.DefaultAzureCredentialOptions{
-		TenantID: tenantID,
-	}
-
-	defaultCredentials, err := azidentity.NewDefaultAzureCredential(&defaultAzureCredentialOptions)
-	if err != nil {
-		logger.Log.Debug(fmt.Sprintf("Error getting default Azure credentials: %s", err.Error()))
-	}
-
-	workloadIdentityFederationCredentialOptions := statictokensource.WorkloadIdentityFederationCredentialOptions{
-		DisableInstanceDiscovery: true,
-		TenantID:                 tenantID,
-		ClientID:                 clientID,
-		FederatedToken:           *identityToken,
-	}
-
-	wfiCredentials, err := statictokensource.NewWorkloadIdentityFederationCredential(&workloadIdentityFederationCredentialOptions)
+	credential, err := azidentity.NewClientAssertionCredential(
+		tenantID, clientID,
+		func(context.Context) (string, error) { return identityToken.AccessToken, nil },
+		&azidentity.ClientAssertionCredentialOptions{
+			ClientOptions:            clientOptions,
+			DisableInstanceDiscovery: true,
+		},
+	)
 	if err != nil {
 		return oauth2.Token{}, err
 	}
 
-	chainCreds, err := azidentity.NewChainedTokenCredential([]azcore.TokenCredential{wfiCredentials, defaultCredentials}, nil)
-	if err != nil {
-		return oauth2.Token{}, err
-	}
-
-	aztoken, err := chainCreds.GetToken(ctx, policy.TokenRequestOptions{
+	aztoken, err := credential.GetToken(ctx, policy.TokenRequestOptions{
 		Scopes: []string{serverID + "/.default"},
 	})
 	if err != nil {
@@ -96,9 +86,7 @@ func writeCredentials(
 
 	if o.PrintSourceToken {
 		if err := authSource.PrettyPrintJWTToken(output); err != nil {
-			if logger.Log != nil {
-				logger.Log.Warn("Failed to print source token", "error", err.Error())
-			}
+			logger.Log.Warn("Failed to print source token", "error", err.Error())
 		}
 	}
 
