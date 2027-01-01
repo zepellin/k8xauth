@@ -7,7 +7,7 @@ This document covers the case of retrieving a generic OIDC ExecCredential from A
 The `generic-oidc` command uses the same source authentication mechanisms as the provider-specific commands:
 
 1. Google Cloud GKE or GCE via Workload Identity
-2. AWS EKS via IRSA
+2. AWS EKS via Pod Identity or IRSA
 3. Azure AKS via Workload Identity
 4. Any Kubernetes cluster via a service account token file ([instructions](/docs/kubernetes.md))
 
@@ -33,7 +33,7 @@ When `--audience` is not specified, the command keeps the current source-specifi
 
 * **GKE**: Requests an identity token with audience `gcp`.
 * **AKS**: Requests a token for scope `api://AzureADTokenExchange/.default`.
-* **EKS**: Uses the projected IRSA token as provided by Kubernetes. The audience is controlled by the service account token projection, not by `k8xauth` at runtime.
+* **EKS**: Uses the projected token as provided by Kubernetes: the Pod Identity token (audience `pods.eks.amazonaws.com`) when Pod Identity is configured, the IRSA token otherwise. The audience is controlled by the service account token projection, not by `k8xauth` at runtime.
 * **Kubernetes**: Uses the service account token file as provided by Kubernetes. The audience is controlled by the token projection; if `--audience` is specified, the token must include it.
 
 ## Output
@@ -49,16 +49,16 @@ Kubectl can be configured to use `generic-oidc` directly as an exec credential p
 ```yaml
 users:
 - name: generic-oidc-cluster
-	user:
-		exec:
-			apiVersion: client.authentication.k8s.io/v1beta1
-			command: k8xauth
-			args:
-				- generic-oidc
-				- --authsource
-				- gke
-				- --audience
-				- my-target-audience
-			interactiveMode: IfAvailable
-			provideClusterInfo: true
+  user:
+    exec:
+      apiVersion: client.authentication.k8s.io/v1beta1
+      command: k8xauth
+      args:
+        - generic-oidc
+        - --authsource
+        - gke
+        - --audience
+        - my-target-audience
+      interactiveMode: IfAvailable
+      provideClusterInfo: true
 ```

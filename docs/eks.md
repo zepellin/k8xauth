@@ -55,7 +55,7 @@ For this application running on an AWS EKS cluster using EKS Pod Identity:
 2. A Pod Identity association configured linking the Kubernetes service account to an IAM role.
 3. The IAM role having appropriate permissions to assume the target role (specified via `--rolearn`) or direct access to the target EKS cluster.
 
-**Note:** When using Pod Identity, the `--rolearn` flag specifies a role to assume using the Pod Identity credentials. If the Pod Identity role already has direct access to the target cluster, you can specify the same role ARN.
+**Note:** When using Pod Identity, the `--rolearn` flag specifies a role to assume using the Pod Identity credentials. If the Pod Identity role already has direct access to the target cluster, you can specify the same role ARN, as long as the role's trust policy [explicitly allows the role to assume itself](https://aws.amazon.com/blogs/security/announcing-an-update-to-iam-role-trust-policy-behavior/).
 
 ### Prerequisites for Kubernetes service account source authentication
 

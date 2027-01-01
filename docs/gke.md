@@ -30,7 +30,7 @@ For this application running on any Kubernetes cluster, using its service accoun
 
 * **--projectid**: Numerical GCP project ID (required).
 * **--poolid**: GCP Worload Identity Federation pool ID (required).
-* **--providerid**: GCP Worload Identity Federation provider ID (optional, default: us-east-1).
+* **--providerid**: GCP Worload Identity Federation provider ID (required).
 * **--serviceaccount**: GCP Service Account to generate access token for (optional).
 
 Example:
