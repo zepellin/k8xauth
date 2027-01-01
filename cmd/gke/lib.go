@@ -85,9 +85,7 @@ func writeCredentials(
 
 	if o.PrintSourceToken {
 		if err := authSource.PrettyPrintJWTToken(output); err != nil {
-			if logger.Log != nil {
-				logger.Log.Warn("Failed to print source token", "error", err.Error())
-			}
+			logger.Log.Warn("Failed to print source token", "error", err.Error())
 		}
 	}
 

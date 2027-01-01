@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -117,9 +118,7 @@ func writeCredentials(
 
 	if o.PrintSourceToken {
 		if err := authSource.PrettyPrintJWTToken(output); err != nil {
-			if logger.Log != nil {
-				logger.Log.Warn("Failed to print source token", "error", err.Error())
-			}
+			logger.Log.Warn("Failed to print source token", "error", err.Error())
 		}
 	}
 
@@ -171,7 +170,7 @@ func buildEKSToken(ctx context.Context, authSource authSource, awsAssumeRoleArn,
 	presignedURLString, err := presignclient.PresignGetCallerIdentity(ctx, &sts.GetCallerIdentityInput{}, func(opt *sts.PresignOptions) {
 		opt.Presigner = newCustomHTTPPresignerV4(opt.Presigner, map[string]string{
 			eksClusterIdHeader: eksClusterName,
-			"X-Amz-Expires":    "60",
+			"X-Amz-Expires":    strconv.Itoa(requestPresignParam),
 		})
 	})
 	if err != nil {

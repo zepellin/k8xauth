@@ -6,9 +6,8 @@ import (
 	"strings"
 )
 
-var (
-	Log *slog.Logger
-)
+// Log is the application logger. It discards everything until it's configured using New.
+var Log = slog.New(slog.DiscardHandler)
 
 func New(logLevel, logFormat, logFile string) {
 	var level slog.Level
